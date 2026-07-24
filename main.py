@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import os
 import sys
+import shutil
 import argparse
 from rich.console import Console
 from rich.markdown import Markdown
@@ -11,6 +12,7 @@ from prompt_toolkit.document import Document
 from prompt_toolkit.application import get_app
 from prompt_toolkit.completion import Completer, Completion
 from prompt_toolkit.styles import Style as PtStyle
+from prompt_toolkit.formatted_text import FormattedText
 from llm_client import create_client
 from agent import run_agent_loop
 from prompts.system import get_system_prompt
@@ -110,9 +112,16 @@ def main():
     os.makedirs(os.path.expanduser("~/.harness"), exist_ok=True)
     history = FileHistory(HISTORY_PATH)
 
-    pt_style = PtStyle.from_dict({"prompt": "bold cyan"})
-    session = PromptSession(history=history, completer=CommandCompleter(),
-                            complete_while_typing=True, style=pt_style)
+    pt_style = PtStyle.from_dict({
+        'bottom-toolbar': 'bg:#1a1a2e #888888',
+        'placeholder': '#666666',
+    })
+    session = PromptSession(
+        history=history,
+        completer=CommandCompleter(),
+        complete_while_typing=True,
+        style=pt_style,
+    )
 
     dirname = os.path.basename(os.getcwd())
     console.print(f"[bold]harvis[/bold] · [dim]{model}[/dim] · [italic]{dirname}[/italic]")
@@ -134,11 +143,26 @@ def main():
                 _handler_added = True
 
         dirname = os.path.basename(os.getcwd())
+        cols = shutil.get_terminal_size().columns
+
+        console.print(f"[dim]╭{'─' * (cols - 2)}╮[/dim]")
 
         try:
-            user_input = session.prompt(f"[{dirname}]> ", pre_run=on_pre_run)
+            user_input = session.prompt(
+                FormattedText([
+                    ('#555555', '│ '),
+                    ('bold #00aaff', '❯ '),
+                ]),
+                rprompt=FormattedText([('#555555', '│')]),
+                bottom_toolbar=lambda: f' {model} · {dirname}',
+                placeholder=FormattedText([('#666666', 'Escreva sua mensagem...')]),
+                pre_run=on_pre_run,
+            )
         except (EOFError, KeyboardInterrupt):
+            console.print(f"[dim]╰{'─' * (cols - 2)}╯[/dim]")
             break
+
+        console.print(f"[dim]╰{'─' * (cols - 2)}╯[/dim]")
 
         cmd, was_pasted = (_paste.pending, True) if _paste.pending is not None else (user_input.strip(), False)
 
