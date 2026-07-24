@@ -1,18 +1,14 @@
 #!/usr/bin/env python3
 import os
 import sys
-import shutil
 import argparse
 from rich.console import Console
 from rich.markdown import Markdown
 from rich.table import Table
-from prompt_toolkit import PromptSession
 from prompt_toolkit.history import FileHistory
 from prompt_toolkit.document import Document
-from prompt_toolkit.application import get_app
 from prompt_toolkit.completion import Completer, Completion
-from prompt_toolkit.styles import Style as PtStyle
-from prompt_toolkit.formatted_text import FormattedText
+from ui_input import InputBox
 from llm_client import create_client
 from agent import run_agent_loop
 from prompts.system import get_system_prompt
@@ -44,9 +40,15 @@ class CommandCompleter(Completer):
         text = document.text_before_cursor
         if text.startswith("/"):
             for cmd, desc in COMMANDS:
-                if cmd.split()[0].startswith(text):
-                    display = f"{cmd}  {desc}"
-                    yield Completion(display, start_position=-len(text))
+                word = cmd.split()[0]
+                if word.startswith(text):
+                    has_args = " " in cmd
+                    yield Completion(
+                        word + (" " if has_args else ""),
+                        start_position=-len(text),
+                        display=cmd,
+                        display_meta=desc,
+                    )
 
 
 INTERNAL_COMMANDS = {
@@ -112,57 +114,28 @@ def main():
     os.makedirs(os.path.expanduser("~/.harness"), exist_ok=True)
     history = FileHistory(HISTORY_PATH)
 
-    pt_style = PtStyle.from_dict({
-        'bottom-toolbar': 'bg:#1a1a2e #888888',
-        'placeholder': '#666666',
-    })
-    session = PromptSession(
+    inputbox = InputBox(
         history=history,
         completer=CommandCompleter(),
-        complete_while_typing=True,
-        style=pt_style,
+        placeholder="Escreva sua mensagem...",
+        toolbar=lambda: f"{model} · {os.path.basename(os.getcwd())}",
+        on_text_changed=_watch_paste,
     )
 
     dirname = os.path.basename(os.getcwd())
     console.print(f"[bold]harvis[/bold] · [dim]{model}[/dim] · [italic]{dirname}[/italic]")
     console.print()
 
-    _handler_added = False
-
     while True:
         _paste.prev_len = 0
         _paste.pending = None
 
-        def on_pre_run():
-            nonlocal _handler_added
-            buf = get_app().current_buffer
-            _paste.prev_len = len(buf.text)
-            _paste.pending = None
-            if not _handler_added:
-                buf.on_text_changed += _watch_paste
-                _handler_added = True
-
-        dirname = os.path.basename(os.getcwd())
-        cols = shutil.get_terminal_size().columns
-
-        console.print(f"[dim]╭{'─' * (cols - 2)}╮[/dim]")
-
         try:
-            user_input = session.prompt(
-                FormattedText([
-                    ('#555555', '│ '),
-                    ('bold #00aaff', '❯ '),
-                ]),
-                rprompt=FormattedText([('#555555', '│')]),
-                bottom_toolbar=lambda: f' {model} · {dirname}',
-                placeholder=FormattedText([('#666666', 'Escreva sua mensagem...')]),
-                pre_run=on_pre_run,
-            )
+            user_input = inputbox.prompt()
         except (EOFError, KeyboardInterrupt):
-            console.print(f"[dim]╰{'─' * (cols - 2)}╯[/dim]")
             break
 
-        console.print(f"[dim]╰{'─' * (cols - 2)}╯[/dim]")
+        console.print()
 
         cmd, was_pasted = (_paste.pending, True) if _paste.pending is not None else (user_input.strip(), False)
 
@@ -173,7 +146,6 @@ def main():
             new_model = pick_model()
             if new_model:
                 model = new_model
-                dirname = os.path.basename(os.getcwd())
                 console.print(f"[dim]modelo: {model}[/dim]")
             continue
 
