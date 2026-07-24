@@ -1,8 +1,8 @@
 import json
 import re
+import time
 from rich.console import Console
 from rich.markdown import Markdown
-from rich.panel import Panel
 from llm_client import chat_stream
 from tools import get_all_definitions, execute_tool
 from permissions import ask_permission
@@ -36,9 +36,10 @@ def _parse_tool_calls(text):
 
 def run_agent_loop(client, model, messages):
     tools = get_all_definitions()
+    start = time.time()
 
     while True:
-        with console.status("[bold yellow] \u26a1 pensando...[/bold yellow]", spinner="dots12"):
+        with console.status("[dim]...[/dim]", spinner="dots"):
             response = chat_stream(client, model, messages)
 
         content = response.get("content", "")
@@ -47,7 +48,8 @@ def run_agent_loop(client, model, messages):
         tool_call, remaining = _parse_tool_calls(content)
 
         if not tool_call:
-            return content
+            elapsed = time.time() - start
+            return content, elapsed
 
         if remaining:
             console.print(Markdown(remaining))
@@ -56,24 +58,19 @@ def run_agent_loop(client, model, messages):
         name = tool_call["name"]
         args = tool_call["arguments"]
 
-        console.print(f"  [yellow]\u2b95[/yellow] [bold]{name}[/bold]({args})")
-
         log.info("Tool call: %s args=%s", name, args)
 
         if not ask_permission(name, args):
-            result = "[yellow]Acao cancelada pelo usuario.[/yellow]"
+            result = "[yellow]cancelado[/yellow]"
             log.info("Tool cancelada: %s", name)
         else:
-            result = execute_tool(name, args)
-            log.info("Tool resultado (%s): %d chars", name, len(result))
-
-        if result:
-            console.print(Panel(
-                result[:800],
-                border_style="dim",
-                title=f"[dim]{name}[/dim]",
-                title_align="left",
-            ))
+            try:
+                with console.status(f"[dim]{name}...[/dim]", spinner="dots"):
+                    result = execute_tool(name, args)
+                log.info("Tool resultado (%s): %d chars", name, len(result))
+            except Exception as e:
+                result = f"[red]erro: {e}[/red]"
+                log.error("Tool erro (%s): %s", name, e)
 
         result = truncate_tool_result(result)
 

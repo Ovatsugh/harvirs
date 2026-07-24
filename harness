@@ -1,3 +1,5 @@
 #!/usr/bin/env bash
-DIR="$(cd "$(dirname "$(python3 -c "import os; print(os.path.realpath('$0'))")")" && pwd)"
-exec python3 "$DIR/main.py" "$@"
+# Harvis - Harness CLI
+# Se mover o projeto, atualize este path:
+HARVIS_DIR="/Users/gustavobeoechl/Documents/dev/_lab/harness/harness"
+exec python3 "$HARVIS_DIR/main.py" "$@"
